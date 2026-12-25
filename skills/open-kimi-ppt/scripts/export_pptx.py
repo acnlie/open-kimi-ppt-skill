@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Export a PPTD project through Kimi's public browser-side PPTX writer.
+"""Export PPTD v2 through the browser or an independent local writer.
 
-The script uses a temporary localhost SDK host and agent-browser. It never uploads
-the PPTD project as a document. Referenced remote resources may still be fetched by
-the official editor. Local image files are exposed to the iframe as data URLs.
+The default browser engine delivers project pages to Kimi's editor iframe.
+The local engine uses optional Python dependencies and never opens that editor.
 """
 
 from __future__ import annotations
@@ -151,9 +150,6 @@ def ensure_pyyaml() -> Any:
             )
         import yaml
     return yaml
-
-
-yaml = ensure_pyyaml()
 
 
 def parse_version(output: str) -> Tuple[int, int, int]:
@@ -346,6 +342,7 @@ def find_manifest(source: Path) -> Path:
 
 
 def read_yaml_mapping(path: Path) -> Tuple[str, Dict[str, Any]]:
+    yaml = ensure_pyyaml()
     text = path.read_text(encoding="utf-8")
     try:
         value = yaml.safe_load(text)
@@ -814,13 +811,47 @@ def export_pptx(
     return summary
 
 
+def export_local(manifest: Path, output: Path, transition: str, force: bool) -> Dict[str, Any]:
+    """Stage and validate the entire file before publishing, even with --force."""
+    if sys.version_info < (3, 9):
+        raise ExportError("local export requires Python 3.9+")
+    try:
+        from local_pptx import render
+    except ImportError as exc:
+        raise ExportError(
+            f"local exporter dependency unavailable ({exc}); install scripts/requirements-local.txt"
+        ) from exc
+    output = output.expanduser().absolute()
+    if output.suffix.lower() != ".pptx":
+        raise ExportError("local output must have a .pptx extension")
+    if output.exists() and not force:
+        raise ExportError(f"output already exists (pass --force to replace it): {output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".pptd-", dir=output.parent) as tmp:
+        staged = Path(tmp) / "deck.pptx"
+        try:
+            result = render(manifest, staged)
+        except Exception as exc:
+            raise ExportError(f"local rendering failed: {exc}") from exc
+        result["transitionPatchedSlides"] = patch_transitions(staged, transition)
+        result.update(verify_output(staged, transition, False))
+        if force:
+            staged.replace(output)
+        else:
+            os.link(staged, output)
+    result["output"] = str(output)
+    return result
+
+
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Export a PPTD project to PPTX using Kimi's public browser-side writer. "
-            "Defaults: fade transition and embedded fonts."
+            "Export PPTD using the browser or offline local writer. "
+            "Defaults: fade transition and font embedding in browser mode."
         )
     )
+    parser.add_argument("--engine", choices=("browser", "local"), default="browser",
+                        help="browser (default) or offline local writer (installed fonts only)")
     parser.add_argument("input", type=Path, help=".pptd manifest or project directory")
     parser.add_argument("--output", "-o", type=Path, help="output .pptx path")
     parser.add_argument(
@@ -834,8 +865,8 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         "--embed-fonts",
         dest="embed_fonts",
         action="store_true",
-        default=True,
-        help="embed fonts when available (default)",
+        default=None,
+        help="embed fonts when available (browser only, default in browser mode)",
     )
     font_group.add_argument(
         "--no-embed-fonts",
@@ -861,14 +892,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         manifest = find_manifest(args.input)
         output = args.output or manifest.with_suffix(".pptx")
-        summary = export_pptx(
-            args.input,
-            output,
-            args.transition,
-            args.embed_fonts,
-            args.keep_browser_raw,
-            args.force,
-        )
+        if args.engine == "local":
+            if args.keep_browser_raw or args.embed_fonts:
+                raise ExportError("--keep-browser-raw and --embed-fonts require --engine browser")
+            summary = export_local(manifest, output, args.transition, args.force)
+        else:
+            summary = export_pptx(
+                args.input, output, args.transition, args.embed_fonts is not False,
+                args.keep_browser_raw, args.force,
+            )
     except (ExportError, OSError, subprocess.SubprocessError) as exc:
         print(f"open-kimi-ppt export failed: {exc}", file=sys.stderr)
         return 1

@@ -1,6 +1,6 @@
 ---
 name: open-kimi-ppt
-description: Create, edit, replicate, read, and export presentations. For every PPT task, the default deliverables are BOTH (1) a self-contained PPTD project folder containing the .pptd manifest plus pages/media dependencies and (2) a locally generated .pptx with embedded fonts and fade slide transitions. Use for any presentation, PowerPoint, PPT/PPTX, slide deck, PPTD, infographic, or poster task unless the user explicitly requests another format. Deliver with normal local file/folder links using absolute paths.
+description: Create, edit, replicate, read, and export presentations. For every PPT task, the default deliverables are BOTH (1) a self-contained PPTD project folder containing the .pptd manifest plus pages/media dependencies and (2) a locally generated .pptx with fade slide transitions and engine-dependent font embedding. Use for any presentation, PowerPoint, PPT/PPTX, slide deck, PPTD, infographic, or poster task unless the user explicitly requests another format. Deliver with normal local file/folder links using absolute paths.
 ---
 
 # Definition
@@ -9,7 +9,7 @@ open-kimi-ppt is a presentation creation and export skill built around Moonshot 
 **The default output is not PPTD-only.** Unless the user explicitly opts out, always produce both:
 
 1. the complete editable PPTD project directory (`.pptd` + `pages/` + `media/` and other referenced dependencies);
-2. the matching locally generated `.pptx`, with font embedding enabled and fade slide transitions applied by default.
+2. the matching locally generated `.pptx`, with fade transitions by default and font embedding in browser mode.
 
 Existing PPTX files may also be converted into PPTD for editing, after which both outputs are delivered again.
 
@@ -18,7 +18,16 @@ The .pptd format is a simplified abstraction layer over OOXML that follows basic
 
 ## PPT production workflow
 
-### step0. Check local prerequisites
+### Select an export engine before checking prerequisites
+
+For offline, local-only, or no-upload requests use `--engine local` for **both** preview and PPTX. This overrides browser-specific steps below, including the browser preflight, remote media and font fetching, editor suggestions and automatic tool installation. Choose local assets under the manifest directory. Never silently switch to the browser. The CLI default when no engine is specified remains `browser`.
+
+- Local export requires Python 3.9+ with the packages in `scripts/requirements-local.txt`. Use the scripts in this installation. No Node.js, browser or network is needed to generate the file.
+- Use native text, tables, local PNG/JPEG, preset shapes, custom paths and category charts. Keep mixed plots to columns and lines on shared categories. The local writer embeds chart workbooks, references installed fonts and omits slide element animations. Avoid external media, effects, unsupported chart types and web icons.
+- For local visual QA run `python scripts/export_images.py --engine local deck.pptd -o .qa-local` using LibreOffice and pdftoppm on PATH. Follow the review checklist in step 4. Reuse this engine with `--force` for subsequent QA runs. If the optional renderers are missing, complete structural checks, export the PPTX and disclose that visual QA is pending.
+- For delivery run `python scripts/export_pptx.py --engine local deck.pptd -o deck.pptx` and inspect the JSON output, warnings and slide count. Preserve the project and deck as described in step 5. The local engine supports `--transition none` and `--force`. It cannot use `--embed-fonts` or `--keep-browser-raw`.
+
+### step0. Check prerequisites for the browser engine
 Default delivery includes PPTX export (and optional `npx open-kimi-ppt-skill serve`), which need a local toolchain. **Before generating**, verify:
 
 1. **Node.js 18+**: run `node --version`. If `node` is missing or the major version is below 18, **stop immediately**, tell the user to install Node.js 18+ from https://nodejs.org (or their OS package manager), and do not continue with PPTX export / `npx` until it is available. Only continue with PPTD-only output when the user explicitly opts out of PPTX.
@@ -125,7 +134,7 @@ When generating a PPT, adopt different production approaches for different user 
 ### step4. PPT validation
 1. Validate the generated pptd against the format definition in `reference/pptd.md` (required fields, types, bounds, theme tokens, resource paths, etc.) and repair issues over multiple rounds
 2. Visual review with exported page images — **required before PPTX export when the model supports image input (multimodal)**:
-   - Run `scripts/export_images.py`. It loads the deck into Kimi's public editor, chooses 导出 → 图片, downloads the images ZIP, unzips it, and stitches all pages into one overview image:
+   - In browser mode, run `scripts/export_images.py`. It loads the deck into Kimi's public editor, chooses 导出 → 图片, downloads the images ZIP, unzips it, and stitches all pages into one overview image:
 
      ```bash
      python3 ~/.agents/skills/open-kimi-ppt/scripts/export_images.py \
@@ -166,12 +175,12 @@ When generating a PPT, adopt different production approaches for different user 
    - the `.pptd` manifest;
    - the `pages/` directory and `media/` directory when present;
    - the generated `.pptx` file.
-4. PPTX conversion: use `scripts/export_pptx.py`. It opens a temporary localhost SDK host, loads the `.pptd` into Kimi's public editor, invokes the same browser-side OOXML writer as the official Download tab, saves the resulting PPTX locally, and validates the ZIP/slide structure.
-5. Default PPTX options:
+4. Browser-mode PPTX conversion: use `scripts/export_pptx.py`. It opens a temporary localhost SDK host, loads the `.pptd` into Kimi's public editor, invokes the same browser-side OOXML writer as the official Download tab, saves the resulting PPTX locally, and validates the ZIP/slide structure.
+5. Default browser-mode PPTX options:
    - page transition: `fade` (淡入淡出), written to every slide after the official browser export;
    - font embedding: enabled whenever the official writer exposes/supports it;
    - these defaults may be explicitly overridden with `--transition none` or `--no-embed-fonts`.
-6. Export command:
+6. Browser export command:
 
    ```bash
    python3 ~/.agents/skills/open-kimi-ppt/scripts/export_pptx.py \
@@ -190,7 +199,7 @@ When generating a PPT, adopt different production approaches for different user 
    - do not claim PowerPoint/WPS/Keynote playback compatibility solely because ZIP validation succeeds.
 8. After export, verify that the output exists and report the generated path. Confirm that every slide has exactly one root-level fade transition in valid CT_Slide order (`cSld`, optional `clrMapOvr`, `transition`, optional `timing/extLst`) and that the PPTX ZIP passes integrity checks. A byte-string search for `<p:fade>` is insufficient because Office ignores transitions nested inside `cSld`. For higher-risk decks, additionally inspect font parts and representative rendered/opened pages as appropriate.
 9. When the user wants to open, edit, save, or export a PPTD project manually, start the local browser editor with `npx open-kimi-ppt-skill serve`. Ask the user to open `http://127.0.0.1:55173/` and authorize the complete PPTD project directory. Use a Chromium-based browser for writable access; folder-upload fallback is read-only. The local host only serves the editor shell, while the embedded public Kimi editor and remote assets still require network access.
-10. After completing and delivering any presentation, always end the final response with a concise optional next step telling the user that they can run `npx open-kimi-ppt-skill serve` to view or edit the PPTD project, configure slide transition animations, and export PPTX manually. Keep this reminder in addition to, not instead of, the required project and file links.
+10. In browser mode, after completing and delivering a presentation, always end the final response with a concise optional next step telling the user that they can run `npx open-kimi-ppt-skill serve` to view or edit the PPTD project, configure slide transition animations, and export PPTX manually. Keep this reminder in addition to, not instead of, the required project and file links.
 11. Element animations (`page.animations` in PPTD — entrance / emphasis / exit / motion-path; see `reference/pptd.md` §6): use them only when the user explicitly requests animations, or when the deck is clearly intended for live presentation / slideshow playback and animation provides a clear benefit for staged disclosure, process demonstration, causal explanation, pacing, visual impact, or brand storytelling. By default, do not add element animations to reading-oriented, self-study, print, or primarily send-and-browse decks. Prefer 1–3 animation groups per page and simple effects such as fade, fly, and zoom. This is separate from the default PPTX slide-level fade page transition written by `export_pptx.py`.
 12. Speaker notes (`notes` on each `.page`): use them only when the user explicitly requests them; otherwise, do not add them.
 13. Parallel tool calls: during PPT production, make tool calls in parallel whenever possible; in each round, write multiple page files in parallel to reduce the number of steps.

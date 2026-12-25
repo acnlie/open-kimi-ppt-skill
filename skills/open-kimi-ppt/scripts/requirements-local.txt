@@ -1,0 +1,6 @@
+PyYAML>=6,<7
+python-pptx>=1.0.2,<1.1
+fonttools>=4.40,<5
+Pillow>=10
+lxml>=4.9
+XlsxWriter>=3,<4

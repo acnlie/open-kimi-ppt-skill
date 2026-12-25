@@ -10,6 +10,30 @@ An unofficial presentation skill for AI coding agents, reverse-engineered from K
 > [!IMPORTANT]
 > This project is implemented by reverse-engineering the Kimi Slides skill, the PPTD format, and the frontend behavior and communication protocol of the publicly accessible web editor. It is not an official Kimi or Moonshot AI project and is not endorsed or supported by them. Public frontend resources and compatibility contracts used by this project may change without notice. Provided for learning and research purposes only.
 
+## Offline export in this fork
+
+Use a checkout of this branch. The upstream npm commands below install the upstream version. From the repository root, use a Python 3.9+ virtual environment and provision dependencies once from a package index or a local wheel cache.
+
+```sh
+python -m pip install -r skills/open-kimi-ppt/scripts/requirements-local.txt
+python skills/open-kimi-ppt/scripts/export_pptx.py --engine local path/to/deck.pptd -o result.pptx
+```
+
+The local writer needs only Python packages. Pass an unpacked project directory containing one manifest or an explicit `.pptd` file. Use `--transition none` to disable fade and `--force` to replace an existing file. Omitting `--engine` keeps the original online browser default. Local failures never trigger browser fallback.
+
+- Text boxes, basic rich text, links, speaker notes, native tables, preset shapes, SVG paths, polylines and local PNG/JPEG images are supported. Keep media and pages inside the project directory.
+- Editable columns, bars, lines, areas, pies and doughnuts include an embedded Excel workbook. Shared categories, mixed columns and lines, stacking and dual value axes are supported. Missing points default to gaps.
+- Fonts are referenced by name and must be installed locally. No remote assets are fetched. Only `arrow-pointer`, `quote-left` and `triangle-exclamation` have approximate local icons. Element animations, shadows, shaped crops, advanced HTML/CSS and parts of the chart spec are unsupported. Check the warnings and review layout.
+- Optional preview needs LibreOffice and Poppler's `pdftoppm` on PATH. The following renders the local PPTX as page PNGs and `overview.jpg` in a dedicated directory. Use `--force` only for existing local previews.
+
+```sh
+python skills/open-kimi-ppt/scripts/export_images.py --engine local path/to/deck.pptd -o qa-local
+```
+
+For agent use, run `node bin/open-kimi-ppt-skill.js install --target <skills-directory>` from this branch. It updates the same-named installation there. Ask for offline export and local preview explicitly. The web editor and browser engine still use Kimi.
+
+Run `python -m unittest discover -s skills/open-kimi-ppt/tests` and `npm test` for regression checks.
+
 ## Install
 
 Node.js 18 or later is required. **Install with `npx` — do not clone the repository**: the repo ships many images and is heavy, while `npx` only fetches the packaged skill files. The default location is the shared directory `~/.agents/skills/open-kimi-ppt` (Windows: `%USERPROFILE%\.agents\skills\open-kimi-ppt`), which most agents discover with a single install.

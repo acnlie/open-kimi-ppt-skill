@@ -38,6 +38,8 @@
     "skills/open-kimi-ppt/scripts/export_host.html",
     "skills/open-kimi-ppt/scripts/export_images.py",
     "skills/open-kimi-ppt/scripts/export_pptx.py",
+    "skills/open-kimi-ppt/scripts/local_pptx/*.py",
+    "skills/open-kimi-ppt/scripts/requirements-local.txt",
     "README.md",
     "README_EN.md",
     "theme.md",

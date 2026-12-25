@@ -10,6 +10,30 @@
 > [!IMPORTANT]
 > 本项目通过逆向分析 Kimi Slides Skill、PPTD 格式以及公开网页编辑器的前端行为与通信协议实现，并非 Kimi 或 Moonshot AI 的官方项目，也未获得其认可或支持。项目依赖的公开前端资源和兼容协议可能随 Kimi 更新而失效，仅供学习与研究使用。
 
+## 本分支新增离线 PPTX 导出
+
+需要这个分支的代码。下方 npm 安装说明面向上游版本，直接运行上游的 `npx ...@latest` 不会获得本分支的改动。下载本分支并解压后，在仓库根目录执行以下命令。推荐使用独立的 Python 3.9+ 虚拟环境，首次准备依赖时需要可用的软件包源或本地 wheel。
+
+```sh
+python -m pip install -r skills/open-kimi-ppt/scripts/requirements-local.txt
+python skills/open-kimi-ppt/scripts/export_pptx.py --engine local path/to/deck.pptd -o result.pptx
+```
+
+生成 PPTX 只使用本地 Python 依赖。可传入解压后的单个项目目录，或明确指定 `.pptd`。默认添加淡入切换，`--transition none` 可关闭。已有文件需要指定 `--force` 才会被替换。命令行省略 `--engine` 时沿用原版联网浏览器导出。本地失败时不会自动切换引擎。
+
+- 支持原生文本框、常用富文本、超链接、讲者备注、表格、预设形状、SVG 路径、折线和本地 PNG/JPEG 图片。项目文件必须在清单目录内。
+- 柱形、条形、折线、面积、饼图和圆环图保留内嵌 Excel 工作簿。支持共享类目轴的柱线组合、堆叠与双数值轴。空值默认断开。
+- 依赖本机字体，未内嵌字体。远程素材不下载。图标只提供 `arrow-pointer`、`quote-left` 和 `triangle-exclamation` 的近似矢量图。暂不支持页内动画、阴影、异形图片裁剪及完整的 HTML/CSS 和图表规范。请查看命令输出的警告并复查版式。
+- 可选本地预览需要 PATH 中的 LibreOffice 和 Poppler 的 `pdftoppm`。以下命令从离线生成的 PPTX 渲染逐页 PNG 和 `overview.jpg`。预览使用独立目录，`--force` 仅用于覆盖本地模式生成的预览。
+
+```sh
+python skills/open-kimi-ppt/scripts/export_images.py --engine local path/to/deck.pptd -o qa-local
+```
+
+如需作为 Agent 技能使用，在本分支仓库根目录运行 `node bin/open-kimi-ppt-skill.js install --target <技能目录>`。这会更新目标目录内的同名安装。向 Agent 明确指定“离线导出并使用本地预览”。网页编辑器和浏览器引擎仍依赖 Kimi。
+
+开发验证可运行 `python -m unittest discover -s skills/open-kimi-ppt/tests` 和 `npm test`。
+
 ## 安装
 
 需要 Node.js 18 或更高版本。**请用 `npx` 安装，不要 clone 仓库**：仓库图片多、体积大，`npx` 只取打包后的 Skill 文件。默认装到共享目录 `~/.agents/skills/open-kimi-ppt`（Windows 为 `%USERPROFILE%\.agents\skills\open-kimi-ppt`），多数 Agent 装一次即可发现。

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Export a PPTD project as page images through Kimi's public editor for visual QA.
+"""Export page images with the browser or a local LibreOffice and Poppler pipeline.
 
-Reuses the same localhost SDK host and agent-browser flow as export_pptx.py, but
+Browser mode reuses the same localhost SDK host and agent-browser flow as export_pptx.py, but
 chooses 图片 in the export dialog, captures the images ZIP, unzips it, and stitches
 all pages into a single overview image that a multimodal model can review.
 """
@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 import zipfile
@@ -29,6 +30,7 @@ from export_pptx import (
     build_payload,
     default_downloads_dir,
     ensure_agent_browser,
+    export_local,
     find_download,
     find_manifest,
     log,
@@ -383,13 +385,73 @@ def export_images(
     }
 
 
+def local_images(manifest: Path, output: Path, force: bool) -> Dict[str, Any]:
+    """Render the same offline PPTX using an isolated LibreOffice profile."""
+    office = shutil.which("soffice") or shutil.which("libreoffice")
+    poppler = shutil.which("pdftoppm")
+    if not office or not poppler:
+        raise ExportError("local image QA requires LibreOffice and pdftoppm (Poppler) on PATH")
+    output = output.expanduser().absolute()
+    if output.is_symlink():
+        raise ExportError("refusing to replace a linked QA directory")
+    if output.exists() and any(output.iterdir()):
+        if not force:
+            raise ExportError(f"output directory already exists (pass --force to replace it): {output}")
+        if not (output / ".local-pptd-qa").is_file():
+            raise ExportError("choose an empty directory or an existing local QA directory")
+        if any(f.name not in {"pages", "overview.jpg", ".local-pptd-qa"} for f in output.iterdir()):
+            raise ExportError("refusing to replace a QA directory containing unrelated files")
+        pages = output / "pages"
+        if pages.is_symlink() or (pages.exists() and any(
+            not re.fullmatch(r"page-\d+\.png", f.name) or not f.is_file() for f in pages.iterdir()
+        )):
+            raise ExportError("refusing to replace unrelated files inside the QA pages directory")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix=".pptd-qa-") as temp:
+        work = Path(temp)
+        summary = export_local(manifest, work / "deck.pptx", "none", False)
+        from PIL import Image, ImageDraw, ImageFont
+        import yaml
+        refs = yaml.safe_load(manifest.read_text(encoding="utf-8"))["pages"]
+        ready = work / "result"
+        pages = ready / "pages"
+        pages.mkdir(parents=True)
+        for command in (
+            [office, "-env:UserInstallation=" + (work / "profile").as_uri(),
+             "--headless", "--convert-to", "pdf", "--outdir", str(work), str(work / "deck.pptx")],
+            [poppler, "-png", "-scale-to", "1600", str(work / "deck.pdf"), str(pages / "page")],
+        ):
+            result = run_command(command, timeout=300)
+            if result.returncode:
+                raise ExportError(f"local image QA failed: {result.stdout[-1000:]}")
+        images = sorted(pages.glob("page-*.png"), key=lambda f: int(f.stem.split("-")[-1]))
+        if len(images) != summary["slides"]:
+            raise ExportError("local renderer returned an unexpected page count")
+        stitch_overview(images, ready / "overview.jpg", Image, ImageDraw, ImageFont)
+        (ready / ".local-pptd-qa").touch()
+        previous = work / "previous"
+        if output.exists():
+            output.rename(previous)
+        try:
+            ready.rename(output)
+        except OSError:
+            if previous.exists():
+                previous.rename(output)
+            raise
+        return {"engine": "local", "pages": len(images), "warnings": summary["warnings"],
+                "output": str(output), "overview": str(output / "overview.jpg"),
+                "images": [{"index": i, "image": f"pages/{image.name}", "page": refs[i-1]}
+                           for i, image in enumerate(images, 1)]}
+
+
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Export a PPTD project as page images via Kimi's public editor, unzip "
-            "them, and stitch an overview image for visual QA."
+            "Export page images via the browser or offline with LibreOffice, "
+            "and stitch an overview image for visual QA."
         )
     )
+    parser.add_argument("--engine", choices=("browser", "local"), default="browser")
     parser.add_argument("input", type=Path, help=".pptd manifest or project directory")
     parser.add_argument(
         "--output",
@@ -415,7 +477,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         manifest = find_manifest(args.input)
         output = args.output or manifest.parent / ".qa-images"
-        summary = export_images(args.input, output, args.keep_browser_raw, args.force)
+        if args.engine == "local":
+            if args.keep_browser_raw:
+                raise ExportError("--keep-browser-raw requires --engine browser")
+            summary = local_images(manifest, output, args.force)
+        else:
+            summary = export_images(args.input, output, args.keep_browser_raw, args.force)
     except (ExportError, OSError, subprocess.SubprocessError) as exc:
         print(f"open-kimi-ppt image export failed: {exc}", file=sys.stderr)
         return 1

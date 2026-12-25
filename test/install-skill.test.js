@@ -25,6 +25,10 @@ test("installs the packaged skill into a custom skills directory", () => {
     assert.equal(result.status, 0, result.stderr);
     assert.equal(existsSync(join(target, "open-kimi-ppt", "SKILL.md")), true);
     assert.equal(existsSync(join(target, "open-kimi-ppt", "scripts", "export_pptx.py")), true);
+    for (const module of ["__init__", "text", "drawing", "charts"]) {
+      assert.ok(existsSync(join(target, "open-kimi-ppt", "scripts", "local_pptx", module + ".py")));
+    }
+    assert.ok(existsSync(join(target, "open-kimi-ppt", "scripts", "requirements-local.txt")));
     assert.equal(existsSync(join(target, "open-kimi-ppt", "_user_meta.json")), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
